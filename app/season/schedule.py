@@ -18,7 +18,7 @@
 import random
 from collections.abc import Sequence
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.season.models import Competition, SeasonFixture, Stage, Standing
@@ -256,7 +256,13 @@ async def get_competition_fixtures(db: AsyncSession, competition: Competition) -
     return list(result)
 
 
+SCHEDULE_LOCK_ID = 727001
+
+
 async def ensure_schedule(db: AsyncSession) -> None:
+    # параллельные запросы на пустой базе иначе создают расписание по разу каждый (дубли матчей);
+    # блокировка держится до конца транзакции, второй запрос после неё уже видит готовое расписание
+    await db.execute(text("SELECT pg_advisory_xact_lock(:id)"), {"id": SCHEDULE_LOCK_ID})
     # первый запуск: расписания ещё нет — создаём дефолтное
     if await db.scalar(select(SeasonFixture.id).limit(1)) is None:
         await generate_schedule(db)
